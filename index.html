@@ -2536,9 +2536,19 @@ function PrestigeBadge({course,light}){
 
 function SmartImg({src,alt,style,loading,fetchpriority,decoding}){
   const[loaded,setLoaded]=useState(false);
+  const[failed,setFailed]=useState(false);
+  const ref=useRef(null);
+  /* A locally-bundled image can finish loading before React attaches onLoad, so the
+     load event is missed and the photo would sit at opacity 0 behind the skeleton
+     forever. After mount (and whenever src changes) check whether it already completed. */
+  useEffect(()=>{
+    setLoaded(false);setFailed(false);
+    const el=ref.current;
+    if(el&&el.complete){if(el.naturalWidth>0)setLoaded(true);else setFailed(true);}
+  },[src]);
   return(<>
-    {!loaded&&<div className="img-skel" style={{position:"absolute",inset:0,...style,background:undefined}}/>}
-    <img src={src} alt={alt||""} loading={loading} fetchpriority={fetchpriority} decoding={decoding} onLoad={()=>setLoaded(true)} className={"img-fade"+(loaded?" loaded":"")} style={style}/>
+    {!loaded&&!failed&&<div className="img-skel" style={{position:"absolute",inset:0,...style,background:undefined}}/>}
+    <img ref={ref} src={src} alt={alt||""} loading={loading} fetchpriority={fetchpriority} decoding={decoding} onLoad={()=>setLoaded(true)} onError={()=>setFailed(true)} className={"img-fade"+(loaded?" loaded":"")} style={style}/>
   </>);
 }
 
