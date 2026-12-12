@@ -1,0 +1,46 @@
+# Supabase keepalive
+#
+# Why this exists: the project is on the Supabase FREE plan, which pauses a
+# project after 7 days with no API activity. When paused, every user is locked
+# out (auth and data both fail) until someone restores it by hand in the
+# dashboard. This has happened to Pure twice. Only requests through the API
+# gateway count as activity (REST, auth, storage); pg_cron inside the database
+# and direct Postgres connections do NOT, so a cron job in Postgres cannot
+# keep it alive. This workflow makes one authenticated gateway request a day.
+#
+# DELETE THIS FILE once the org is on Supabase Pro: paid projects are never
+# paused, and this becomes a pointless daily action run.
+#
+# Endpoint choice: /auth/v1/health answers 200 to the anon key. Do not switch to
+# the PostgREST root (/rest/v1/): it returns 401 to a publishable key that has
+# no user JWT, which would make the check fail even when the project is awake.
+
+name: Supabase keepalive
+
+on:
+  schedule:
+    - cron: "0 12 * * *"
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Ping Supabase auth health endpoint
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: |
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_ANON_KEY" ]; then
+            echo "Missing SUPABASE_URL or SUPABASE_ANON_KEY repo secret" >&2
+            exit 1
+          fi
+          status=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 \
+            -H "apikey: $SUPABASE_ANON_KEY" \
+            "$SUPABASE_URL/auth/v1/health")
+          echo "HTTP status: $status"
+          if [ "$status" != "200" ]; then
+            echo "Keepalive failed: expected 200, got $status (project paused or unreachable?)" >&2
+            exit 1
+          fi
