@@ -36,11 +36,19 @@ jobs:
             echo "Missing SUPABASE_URL or SUPABASE_ANON_KEY repo secret" >&2
             exit 1
           fi
-          status=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 \
-            -H "apikey: $SUPABASE_ANON_KEY" \
-            "$SUPABASE_URL/auth/v1/health")
-          echo "HTTP status: $status"
+          # Retry: this project's supabase.co host intermittently returns a
+          # transient Cloudflare 526 that clears within a minute. One blip must
+          # not read as "paused", so only fail if it stays non-200 across 3 tries.
+          status=000
+          for attempt in 1 2 3; do
+            status=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 \
+              -H "apikey: $SUPABASE_ANON_KEY" \
+              "$SUPABASE_URL/auth/v1/health" || echo 000)
+            echo "attempt $attempt: HTTP status: $status"
+            [ "$status" = "200" ] && break
+            [ "$attempt" -lt 3 ] && sleep 20
+          done
           if [ "$status" != "200" ]; then
-            echo "Keepalive failed: expected 200, got $status (project paused or unreachable?)" >&2
+            echo "Keepalive failed: expected 200, got $status after 3 attempts (project paused or unreachable?)" >&2
             exit 1
           fi
